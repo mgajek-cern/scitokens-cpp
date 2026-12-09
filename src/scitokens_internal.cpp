@@ -3,6 +3,8 @@
 #include <chrono>
 #include <functional>
 #include <memory>
+#include <mutex>
+#include <set>
 #include <sstream>
 #include <sys/stat.h>
 #include <unordered_map>
@@ -24,6 +26,18 @@
 using namespace scitokens;
 
 namespace {
+
+struct IgnoredClaims {
+    std::mutex mutex;
+    std::set<std::string> claims;
+    std::string csv;
+};
+// Function-local static: safe when called from the library constructor
+// that applies SCITOKEN_CONFIG_* before other globals are initialized.
+IgnoredClaims &ignored_claims() {
+    static IgnoredClaims instance;
+    return instance;
+}
 
 struct CurlRaii {
 
@@ -84,6 +98,35 @@ std::shared_ptr<std::mutex> get_issuer_mutex(const std::string &issuer) {
 } // namespace
 
 namespace scitokens {
+
+void set_ignored_claims(const std::string &csv) {
+    std::set<std::string> claims;
+    std::stringstream ss(csv);
+    std::string item;
+    while (std::getline(ss, item, ',')) {
+        auto b = item.find_first_not_of(" \t");
+        if (b == std::string::npos)
+            continue;
+        auto e = item.find_last_not_of(" \t");
+        claims.insert(item.substr(b, e - b + 1));
+    }
+    auto &ic = ignored_claims();
+    std::lock_guard<std::mutex> lock(ic.mutex);
+    ic.claims.swap(claims);
+    ic.csv = csv;
+}
+
+std::string get_ignored_claims() {
+    auto &ic = ignored_claims();
+    std::lock_guard<std::mutex> lock(ic.mutex);
+    return ic.csv;
+}
+
+bool is_ignored_claim(const std::string &claim) {
+    auto &ic = ignored_claims();
+    std::lock_guard<std::mutex> lock(ic.mutex);
+    return ic.claims.count(claim) > 0;
+}
 
 // Define the static once_flag for Validator
 std::once_flag Validator::m_background_refresh_once;

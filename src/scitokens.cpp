@@ -43,8 +43,9 @@ void load_config_from_environment() {
         bool is_int;
     };
 
-    const std::array<ConfigMapping, 9> known_configs = {
-        {{"keycache.update_interval_s", "KEYCACHE_UPDATE_INTERVAL_S", true},
+    const std::array<ConfigMapping, 10> known_configs = {
+        {{"validation.ignored_claims", "VALIDATION_IGNORED_CLAIMS", false},
+         {"keycache.update_interval_s", "KEYCACHE_UPDATE_INTERVAL_S", true},
          {"keycache.expiration_interval_s", "KEYCACHE_EXPIRATION_INTERVAL_S",
           true},
          {"keycache.cache_home", "KEYCACHE_CACHE_HOME", false},
@@ -1412,6 +1413,9 @@ int scitoken_config_set_str(const char *key, const char *value,
     } else if (_key == "monitoring.file") {
         configurer::Configuration::set_monitoring_file(
             value ? std::string(value) : "");
+    } else if (_key == "validation.ignored_claims") {
+        scitokens::set_ignored_claims(value ? value : "");
+        return 0;
     } else {
         if (err_msg) {
             *err_msg = strdup("Key not recognized.");
@@ -1441,9 +1445,10 @@ int scitoken_config_get_str(const char *key, char **output, char **err_msg) {
     } else if (_key == "monitoring.file") {
         *output =
             strdup(configurer::Configuration::get_monitoring_file().c_str());
-    }
-
-    else {
+    } else if (_key == "validation.ignored_claims") {
+        *output = strdup(scitokens::get_ignored_claims().c_str());
+        return 0;
+    } else {
         if (err_msg) {
             *err_msg = strdup("Key not recognized.");
         }

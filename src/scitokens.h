@@ -536,6 +536,8 @@ int config_set_int(const char *key, int value, char **err_msg);
  * (milliseconds, default 60000)
  * - "keycache.refresh_threshold_ms": Time before next_update when background
  * refresh triggers (milliseconds, default 600000)
+ * - "validation.ignored_claims": comma-separated claims accepted without a
+ *   validator (e.g. "acr,azp,sid"); default empty (strict)
  */
 int scitoken_config_set_int(const char *key, int value, char **err_msg);
 

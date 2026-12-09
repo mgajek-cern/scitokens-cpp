@@ -151,6 +151,27 @@ int main() {
         }
     }
 
+    // Test: SCITOKEN_CONFIG_VALIDATION_IGNORED_CLAIMS
+    const char *env_ignored =
+        std::getenv("SCITOKEN_CONFIG_VALIDATION_IGNORED_CLAIMS");
+    if (env_ignored) {
+        char *output = nullptr;
+        if (scitoken_config_get_str("validation.ignored_claims", &output,
+                                    &err_msg) != 0 ||
+            !output || std::strcmp(output, env_ignored) != 0) {
+            std::cerr << "FAIL: validation.ignored_claims expected "
+                      << env_ignored << " but got "
+                      << (output ? output : "(null)") << std::endl;
+            failures++;
+        } else {
+            std::cout << "PASS: validation.ignored_claims = " << output
+                      << std::endl;
+        }
+        free(output);
+        free(err_msg);
+        err_msg = nullptr;
+    }
+
     if (failures == 0) {
         std::cout << "\nAll environment variable configuration tests passed!"
                   << std::endl;

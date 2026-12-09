@@ -149,6 +149,12 @@ class Configuration {
 
 namespace scitokens {
 
+// Claims skipped by the unknown-claims check (config:
+// validation.ignored_claims).
+void set_ignored_claims(const std::string &csv);
+std::string get_ignored_claims();
+bool is_ignored_claim(const std::string &claim);
+
 namespace internal {
 
 // Forward declaration
@@ -1201,7 +1207,8 @@ class Validator {
         auto claims = jwt.get_payload_json();
         for (const auto &claim_pair : claims) {
             if (claim_pair.first == "iat" || claim_pair.first == "nbf" ||
-                claim_pair.first == "exp" || claim_pair.first == "ver") {
+                claim_pair.first == "exp" || claim_pair.first == "ver" ||
+                is_ignored_claim(claim_pair.first)) {
                 continue;
             }
             auto iter = m_validators.find(claim_pair.first);

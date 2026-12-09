@@ -2063,6 +2063,92 @@ TEST_F(PerOperationStateTest, AclsDoNotCarryOverBetweenCalls) {
     EXPECT_EQ(acls, expected);
 }
 
+// validation.ignored_claims: claims without a validator are rejected by
+// default; listed ones are skipped. Modelled on EGI Check-in tokens (header
+// typ "JWT", no 'ver', informational claims such as acr/azp, payload typ).
+class IgnoredClaimsTest : public PerOperationStateTest {
+  protected:
+    void TearDown() override { set_ignored(""); }
+
+    static void set_ignored(const char *value) {
+        char *err_msg = nullptr;
+        int rv = scitoken_config_set_str("validation.ignored_claims", value,
+                                         &err_msg);
+        EXPECT_EQ(rv, 0) << (err_msg ? err_msg : "");
+        free(err_msg);
+    }
+
+    static TokenPtr egi_like(const std::string &extra_claim = "") {
+        std::vector<std::pair<std::string, std::string>> claims = {
+            {"aud", kAudience},
+            {"scope", "read:/data"},
+            {"acr", "https://aai.egi.eu/LoA#Substantial"},
+            {"azp", "some-client"},
+            {"typ", "Bearer"}};
+        if (!extra_claim.empty()) {
+            claims.emplace_back(extra_claim, "value");
+        }
+        return load(sign(kIssuer, claims, "JWT"));
+    }
+};
+
+TEST_F(IgnoredClaimsTest, RejectedByDefault) {
+    auto token = egi_like();
+    ASSERT_TRUE(token);
+    AclVec acls;
+    std::string err;
+    EXPECT_NE(generate(m_enf.get(), token, acls, err), 0);
+    EXPECT_NE(err.find("claim verification is mandatory"), std::string::npos)
+        << err;
+}
+
+TEST_F(IgnoredClaimsTest, AcceptedWhenListed) {
+    set_ignored(" acr, azp ,typ "); // whitespace around entries is trimmed
+    auto token = egi_like();
+    ASSERT_TRUE(token);
+    AclVec acls;
+    std::string err;
+    ASSERT_EQ(generate(m_enf.get(), token, acls, err), 0) << err;
+    EXPECT_EQ(acls, (AclVec{{"read", "/data"}}));
+    EXPECT_EQ(generate_async(m_enf.get(), token, acls, err), 0) << err;
+}
+
+TEST_F(IgnoredClaimsTest, UnlistedClaimStillRejected) {
+    set_ignored("acr,azp,typ");
+    auto token = egi_like("unverified");
+    ASSERT_TRUE(token);
+    AclVec acls;
+    std::string err;
+    EXPECT_NE(generate(m_enf.get(), token, acls, err), 0);
+    EXPECT_NE(err.find("'unverified' claim verification is mandatory"),
+              std::string::npos)
+        << err;
+}
+
+TEST_F(IgnoredClaimsTest, ResetRestoresStrictDefault) {
+    set_ignored("acr,azp,typ");
+    set_ignored("");
+    auto token = egi_like();
+    ASSERT_TRUE(token);
+    AclVec acls;
+    std::string err;
+    EXPECT_NE(generate(m_enf.get(), token, acls, err), 0);
+}
+
+TEST_F(IgnoredClaimsTest, ConfigRoundTrip) {
+    set_ignored("acr,azp");
+    char *output = nullptr;
+    char *err_msg = nullptr;
+    ASSERT_EQ(
+        scitoken_config_get_str("validation.ignored_claims", &output, &err_msg),
+        0)
+        << (err_msg ? err_msg : "");
+    ASSERT_TRUE(output != nullptr);
+    EXPECT_STREQ(output, "acr,azp");
+    free(output);
+    free(err_msg);
+}
+
 // ---------------------------------------------------------------------------
 // ML-DSA (RFC 9964) tests.
 //
