@@ -489,7 +489,12 @@ void get_metadata_endpoint(const std::string &issuer,
     std::string new_path = "/.well-known/oauth-authorization-server" + path;
     oauth_metadata = "https://" + netloc + new_path;
 
-    openid_metadata = issuer + "/.well-known/openid-configuration";
+    // OIDC Discovery 1.0 §4: remove a terminating "/" before appending
+    std::string base = issuer;
+    while (!base.empty() && base.back() == '/') {
+        base.pop_back();
+    }
+    openid_metadata = base + "/.well-known/openid-configuration";
 }
 
 /*
@@ -1075,30 +1080,36 @@ std::unique_ptr<AsyncStatus> Validator::get_public_keys_from_web_continue(
             if (!cget_status.m_done) {
                 return std::move(status);
             }
-            if (cget_status.m_status_code != 200) {
-                if (status->m_oauth_fallback) {
-                    throw IssuerLookupException(
-                        "Failed to retrieve metadata provider "
-                        "information for issuer.");
-                } else {
-                    status->m_oauth_fallback = true;
-                    status->m_cget.reset(new internal::SimpleCurlGet());
-                    cget_status = status->m_cget->perform_start(
-                        status->m_oauth_metadata_url);
-                    if (!cget_status.m_done) {
-                        return std::move(status);
-                    }
-                    return get_public_keys_from_web_continue(std::move(status));
-                }
-            }
-            status->m_cget->get_data(buffer, len);
-            std::string metadata(buffer, len);
             picojson::value json_obj;
-            auto err = picojson::parse(json_obj, metadata);
-            if (!err.empty()) {
+            std::string parse_err;
+            bool usable = cget_status.m_status_code == 200;
+            if (usable) {
+                status->m_cget->get_data(buffer, len);
+                parse_err = picojson::parse(json_obj, std::string(buffer, len));
+                usable = parse_err.empty() && json_obj.is<picojson::object>();
+            }
+            // Try the RFC 8414 location once if the OpenID metadata is
+            // missing or not a JSON object (e.g. an HTML page)
+            if (!usable && !status->m_oauth_fallback) {
+                status->m_oauth_fallback = true;
+                status->m_cget.reset(new internal::SimpleCurlGet());
+                cget_status =
+                    status->m_cget->perform_start(status->m_oauth_metadata_url);
+                if (!cget_status.m_done) {
+                    return std::move(status);
+                }
+                return get_public_keys_from_web_continue(std::move(status));
+            }
+            if (cget_status.m_status_code != 200) {
+                throw IssuerLookupException(
+                    "Failed to retrieve metadata provider "
+                    "information for issuer.");
+            }
+            if (!parse_err.empty()) {
                 throw JsonException("JSON parse failure when downloading from "
                                     "the metadata URL " +
-                                    status->m_cget->get_url() + ": " + err);
+                                    status->m_cget->get_url() + ": " +
+                                    parse_err);
             }
             if (!json_obj.is<picojson::object>()) {
                 throw JsonException("Metadata resource " +
